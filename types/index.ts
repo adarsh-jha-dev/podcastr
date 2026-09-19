@@ -50,9 +50,11 @@ export interface ProfilePodcastProps {
   listeners: number;
 }
 
-export type VoiceType = "Zoë" | "Dan" | "Will" | "Scarlett" | "Liv" | "Amy";
+export type VoiceType = "Sarah" | "Lily" | "Adam" | "George";
 
 export interface GeneratePodcastProps {
+  title: string;
+  description: string;
   voiceType: VoiceType;
   setAudio: Dispatch<SetStateAction<string>>;
   audio: string;

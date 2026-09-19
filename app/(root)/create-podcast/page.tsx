@@ -44,7 +44,7 @@ const formSchema = z.object({
   }),
 });
 
-const voiceCategories = ["Zoë", "Dan", "Will", "Scarlett", "Liv", "Amy"];
+const voiceCategories: VoiceType[] = ["Sarah", "Lily", "Adam", "George"];
 
 const CreatePodcast = () => {
   const router = useRouter();
@@ -63,7 +63,7 @@ const CreatePodcast = () => {
   );
   const [audioDuration, setAudioDuration] = useState(0);
 
-  const [voiceType, setVoiceType] = useState<VoiceType>("Zoë");
+  const [voiceType, setVoiceType] = useState<VoiceType>("Sarah");
   const [voicePrompt, setVoicePrompt] = useState("");
 
   const form = useForm<z.infer<typeof formSchema>>({
@@ -154,7 +154,7 @@ const CreatePodcast = () => {
                   )}
                 >
                   <SelectValue
-                    placeholder="Select AI Voice"
+                    placeholder={voiceType}
                     className=" placeholder:text-gray-1"
                   />
                 </SelectTrigger>
@@ -169,15 +169,7 @@ const CreatePodcast = () => {
                     </SelectItem>
                   ))}
                 </SelectContent>
-                {voiceType && voiceType !== "Zoë" && (
-                  <audio src={`/${voiceType}.mp3`} autoPlay></audio>
-                )}
               </Select>
-              {voiceType === "Zoë" && (
-                <p className="text-12 text-white-1">
-                  Zoë&apos;s preview is not available.
-                </p>
-              )}
             </div>
             <FormField
               control={form.control}
@@ -201,6 +193,8 @@ const CreatePodcast = () => {
           </div>
           <div className="flex flex-col pt-10">
             <GeneratePodcast
+              title={form.watch("podcastTitle")}
+              description={form.watch("podcastDescription")}
               setAudio={setAudioUrl}
               setAudioStorageId={setAudioStorageId}
               voiceType={voiceType}

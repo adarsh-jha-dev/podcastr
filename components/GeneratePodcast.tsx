@@ -2,142 +2,112 @@
 import { GeneratePodcastProps } from "@/types";
 import React, { useState } from "react";
 import { Label } from "./ui/label";
-import { Textarea } from "./ui/textarea";
 import { Button } from "./ui/button";
 import { Loader } from "lucide-react";
-import { useAction, useMutation } from "convex/react";
+import { useAction } from "convex/react";
+import { ConvexError } from "convex/values";
 import { api } from "@/convex/_generated/api";
-import { v4 as uuidv4 } from "uuid";
-import { generateUploadUrl } from "@/convex/files";
-import { useUploadFiles } from "@xixixao/uploadstuff/react";
 import { useToast } from "./ui/use-toast";
 
-const fetchAudioFile = async (url: string) => {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(
-        `Failed to fetch audio file from ${url}. Status: ${response.status} ${response.statusText}`
-      );
-    }
-    const blob = await response.blob();
-    if (blob.type !== "audio/mpeg") {
-      throw new Error(`Expected audio/mpeg but received ${blob.type}`);
-    }
-    return blob;
-  } catch (error) {
-    console.error("Error in fetchAudioFile:", error);
-    throw error;
-  }
-};
+type Stage = "idle" | "script" | "audio";
 
 const useGeneratePodcast = ({
+  title,
+  description,
   setAudio,
-  voicePrompt,
   voiceType,
+  setVoicePrompt,
   setAudioStorageId,
 }: GeneratePodcastProps) => {
   const { toast } = useToast();
-  const generateUploadUrl = useMutation(api.files.generateUploadUrl);
-  const getAudioUrl = useMutation(api.podcasts.getUrl);
-  const { startUpload } = useUploadFiles(generateUploadUrl);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const getPodcastAudio = useAction(api.unrealspeech.generateAudioAction);
+  const [stage, setStage] = useState<Stage>("idle");
+  const generateScript = useAction(api.openai.generateScriptAction);
+  const generateAudio = useAction(api.elevenlabs.generateAudioAction);
+
   const generatePodcast = async () => {
-    setIsGenerating(true);
-    setAudio("");
-    if (!voicePrompt) {
+    if (!title.trim() || !description.trim()) {
       toast({
-        title:
-          "Please provide a voice type and a prompt to generate the podcast",
-      });
-      setIsGenerating(false);
-      return;
-    }
-    try {
-      const response = await getPodcastAudio({
-        text: voicePrompt,
-        voiceId: voiceType,
-      });
-
-      const outputUri = response.SynthesisTask.OutputUri;
-      if (!outputUri) {
-        throw new Error("No OutputUri found in the response");
-      }
-
-      const blob = await fetchAudioFile(outputUri);
-
-      const fileName = `podcast-${uuidv4()}.mp3`;
-      const file = new File([blob], fileName, { type: "audio/mpeg" });
-
-      const uploaded = await startUpload([file]);
-
-      if (uploaded && uploaded.length > 0 && uploaded[0].response) {
-        const storageId = (uploaded[0].response as any).storageId;
-        setAudioStorageId(storageId);
-
-        const audioUrl = await getAudioUrl({ storageId });
-        setAudio(audioUrl!);
-        toast({
-          title: "Podcast generated successfully",
-        });
-        setIsGenerating(false);
-      } else {
-        throw new Error("Upload failed or response format is incorrect");
-      }
-    } catch (error) {
-      toast({
-        title: "Error creating the podcast",
+        title: "Please enter a title and description first",
         variant: "destructive",
       });
-      setIsGenerating(false);
+      return;
+    }
+
+    setAudio("");
+    setAudioStorageId(null);
+    setVoicePrompt("");
+    try {
+      setStage("script");
+      const script = await generateScript({ title, description });
+      setVoicePrompt(script);
+
+      setStage("audio");
+      const { storageId, url } = await generateAudio({
+        voiceType,
+        text: script,
+      });
+      setAudioStorageId(storageId);
+      setAudio(url);
+      toast({ title: "Podcast generated successfully" });
+    } catch (error) {
       console.log("Error generating podcast : ", error);
+      toast({
+        title:
+          error instanceof ConvexError
+            ? (error.data as string)
+            : "Error creating the podcast",
+        variant: "destructive",
+      });
+    } finally {
+      setStage("idle");
     }
   };
 
-  return {
-    isGenerating,
-    generatePodcast,
-  };
+  return { stage, generatePodcast };
 };
 
 const GeneratePodcast = (props: GeneratePodcastProps) => {
-  const { isGenerating, generatePodcast } = useGeneratePodcast(props);
+  const { stage, generatePodcast } = useGeneratePodcast(props);
+  const isGenerating = stage !== "idle";
 
   return (
     <div>
       <div className="flex flex-col gap-2.5">
         <Label className="text-16 font-bold text-white-1">
-          AI Prompt to generate the Podcast
+          Generate the Podcast
         </Label>
-        <Textarea
-          className="focus-visible:ring-offset-orange-1 input-class font-light"
-          placeholder="Provider text to generate audio"
-          rows={5}
-          value={props.voicePrompt}
-          onChange={(e) => props.setVoicePrompt(e.target.value)}
-        />
+        <p className="text-12 text-white-2">
+          AI writes an episode script from your title and description, then
+          records it in the selected voice.
+        </p>
       </div>
-      <p className="text-12 mt-2 w-full text-white-2">
-        Please try and keep the transcript short.
-      </p>
       <div className="mt-5 w-full max-w-[200px]">
         <Button
-          type="submit"
+          type="button"
           onClick={generatePodcast}
           disabled={isGenerating}
           className="text-16 bg-orange-1 py-4 font-bold text-white-1"
         >
           {isGenerating ? (
             <>
-              Generating
+              {stage === "script" ? "Writing script" : "Recording audio"}
               <Loader size={20} className="animate-spin ml-2" />
             </>
+          ) : props.voicePrompt ? (
+            "Regenerate"
           ) : (
             "Generate"
           )}
         </Button>
       </div>
+      {props.voicePrompt && (
+        <div className="mt-5 flex flex-col gap-2.5">
+          <Label className="text-14 font-bold text-white-1">Script</Label>
+          <p className="text-14 input-class max-h-60 overflow-y-auto whitespace-pre-wrap rounded-md p-3 font-light text-white-2">
+            {props.voicePrompt}
+          </p>
+        </div>
+      )}
       {props.audio && (
         <audio
           src={props.audio}
